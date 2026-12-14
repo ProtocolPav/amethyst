@@ -15,33 +15,73 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the tags and commits since the last release decide the version
+
+      - name: Work out the version
+        id: version
+        run: |
+          # From the commit messages since the last v* tag: feat -> minor, fix/other -> patch, ! or BREAKING CHANGE -> major
+          VERSION=$(.github/scripts/next-version.sh)
+          if [ -z "$VERSION" ]; then
+            echo "Nothing in the packs changed since the last release; not publishing."
+            echo "release=false" >> $GITHUB_OUTPUT
+          else
+            echo "Releasing v$VERSION"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "release=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Stamp the version into the manifests
+        if: steps.version.outputs.release == 'true'
+        run: .github/scripts/stamp-version.sh "${{ steps.version.outputs.version }}"
 
       - name: Set up Bun
+        if: steps.version.outputs.release == 'true'
         uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
+        if: steps.version.outputs.release == 'true'
         run: bun install
 
       - name: Run bundle
+        if: steps.version.outputs.release == 'true'
         run: bun run bundle
 
-      - name: Get version from manifest
-        id: version
+      - name: Record the target BDS version
+        if: steps.version.outputs.release == 'true'
         run: |
-          VERSION=$(jq -r '.header.version' behaviour_pack/manifest.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          # The Script API typings Amethyst is built against name the BDS release, e.g. 2.9.0-beta.1.26.34-stable.
+          # Geode reads target.json and skips this release on a server older than that BDS.
+          SERVER_API=$(jq -r '.dependencies["@minecraft/server"]' package.json)
+          MINECRAFT=$(echo "$SERVER_API" | grep -oE 'beta\.[0-9]+\.[0-9]+\.[0-9]+' | cut -d. -f2-)
+          if [ -z "$MINECRAFT" ]; then
+            echo "Could not read the BDS version from @minecraft/server $SERVER_API" >&2
+            exit 1
+          fi
+          jq -n --arg minecraft "$MINECRAFT" --arg version "${{ steps.version.outputs.version }}" \
+            --argjson api "$(jq '.dependencies | with_entries(select(.key | startswith("@minecraft/server")))' package.json)" \
+            '{minecraft: $minecraft, amethyst: $version, script_api: $api}' > target.json
+          cat target.json
 
       - name: Create release zip
+        if: steps.version.outputs.release == 'true'
         run: |
+          # Only what the server loads: no TypeScript sources or Blockbench models
           zip -r "amethyst-v${{ steps.version.outputs.version }}.zip" \
+            target.json \
             behaviour_pack/ \
-            resource_pack/
+            resource_pack/ \
+            -x 'behaviour_pack/scripts-dev/*' 'behaviour_pack/blockbench/*'
 
       - name: Create GitHub Release
+        if: steps.version.outputs.release == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # target.json is also its own asset, so Geode can check it without downloading the zip
           gh release create "v${{ steps.version.outputs.version }}" \
             "amethyst-v${{ steps.version.outputs.version }}.zip" \
+            target.json \
             --title "v${{ steps.version.outputs.version }}" \
             --generate-notes
