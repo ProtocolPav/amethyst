@@ -15,36 +15,41 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the tags and commits since the last release decide the version
 
-      - name: Get version from manifest
+      - name: Work out the version
         id: version
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(jq -r '.header.version' behaviour_pack/manifest.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          # A release per manifest version: a push to main without a version bump publishes nothing
-          if gh release view "v$VERSION" > /dev/null 2>&1; then
-            echo "Release v$VERSION already exists; bump behaviour_pack/manifest.json to publish a new one."
-            echo "exists=true" >> $GITHUB_OUTPUT
+          # From the commit messages since the last v* tag: feat -> minor, fix/other -> patch, ! or BREAKING CHANGE -> major
+          VERSION=$(.github/scripts/next-version.sh)
+          if [ -z "$VERSION" ]; then
+            echo "Nothing in the packs changed since the last release; not publishing."
+            echo "release=false" >> $GITHUB_OUTPUT
           else
-            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Releasing v$VERSION"
+            echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "release=true" >> $GITHUB_OUTPUT
           fi
 
+      - name: Stamp the version into the manifests
+        if: steps.version.outputs.release == 'true'
+        run: .github/scripts/stamp-version.sh "${{ steps.version.outputs.version }}"
+
       - name: Set up Bun
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         run: bun install
 
       - name: Run bundle
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         run: bun run bundle
 
       - name: Record the target BDS version
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         run: |
           # The Script API typings Amethyst is built against name the BDS release, e.g. 2.9.0-beta.1.26.34-stable.
           # Geode reads target.json and skips this release on a server older than that BDS.
@@ -60,7 +65,7 @@ jobs:
           cat target.json
 
       - name: Create release zip
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         run: |
           # Only what the server loads: no TypeScript sources or Blockbench models
           zip -r "amethyst-v${{ steps.version.outputs.version }}.zip" \
@@ -70,7 +75,7 @@ jobs:
             -x 'behaviour_pack/scripts-dev/*' 'behaviour_pack/blockbench/*'
 
       - name: Create GitHub Release
-        if: steps.version.outputs.exists == 'false'
+        if: steps.version.outputs.release == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
