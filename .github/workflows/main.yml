@@ -74,7 +74,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # target.json is also its own asset, so Geode can check it without downloading the zip
           gh release create "v${{ steps.version.outputs.version }}" \
             "amethyst-v${{ steps.version.outputs.version }}.zip" \
+            target.json \
             --title "v${{ steps.version.outputs.version }}" \
             --generate-notes
