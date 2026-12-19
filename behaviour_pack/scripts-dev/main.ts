@@ -12,6 +12,7 @@ import loadConnectionsFeature from "./features/connections";
 import loadLocationLogger from "./features/location-logger";
 import loadQuestsFeature from "./features/quests";
 import loadWhitelistFeature from "./features/whitelist";
+import loadRollbackFeature from "./features/rollback";
 
 function load(name: string, fn: () => void): void
 
@@ -39,3 +40,4 @@ load("Connection Logging Feature", loadConnectionsFeature)
 load("Location Logging Feature", loadLocationLogger)
 load("Quests Feature", loadQuestsFeature)
 load("Whitelist Feature", loadWhitelistFeature)
+load("Rollback Feature", loadRollbackFeature)
