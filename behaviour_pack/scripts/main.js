@@ -8501,101 +8501,6 @@ function loadWhitelistFeature() {
 }
 __name(loadWhitelistFeature, "loadWhitelistFeature");
 
-// behaviour_pack/scripts-dev/features/rollback/index.ts
-import { system as system32, TicksPerSecond as TicksPerSecond14, world as world29 } from "@minecraft/server";
-
-// behaviour_pack/scripts-dev/api/rollback.ts
-var computeRollback = /* @__PURE__ */ __name((year, thornyId) => minecraftFetch(
-  `/v1/guilds/me/rollback/${year}/users/${thornyId}/compute`,
-  { method: "POST" }
-), "computeRollback");
-
-// behaviour_pack/scripts-dev/features/rollback/season.ts
-var ROLLBACK_SEASON = {
-  year: 2026,
-  opensAt: /* @__PURE__ */ new Date("2026-12-27T00:00:00Z"),
-  endsAt: /* @__PURE__ */ new Date("2027-02-01T00:00:00Z")
-};
-function isRollbackSeason(now = /* @__PURE__ */ new Date()) {
-  return now >= ROLLBACK_SEASON.opensAt && now < ROLLBACK_SEASON.endsAt;
-}
-__name(isRollbackSeason, "isRollbackSeason");
-function notifiedProperty(year = ROLLBACK_SEASON.year) {
-  return `rollback:notified:${year}`;
-}
-__name(notifiedProperty, "notifiedProperty");
-
-// behaviour_pack/scripts-dev/features/rollback/notify.ts
-var ROLLBACK_URL = "everthorn.net/rollback";
-function notifyRollbackReady(player, year) {
-  player.onScreenDisplay.setTitle(`\xA7l\xA7dYour Rollback is ready`, {
-    subtitle: `\xA79${ROLLBACK_URL}`,
-    fadeInDuration: 10,
-    stayDuration: 100,
-    fadeOutDuration: 20
-  });
-  player.sendMessage(
-    `\xA7l\xA7d[ Rollback ${year} ]\xA7r
-Your year on Everthorn is all wrapped up and ready to relive!
-See it at \xA79${ROLLBACK_URL}\xA7r`
-  );
-  player.playSound("random.levelup", { volume: 1, pitch: 1.2 });
-}
-__name(notifyRollbackReady, "notifyRollbackReady");
-
-// behaviour_pack/scripts-dev/features/rollback/index.ts
-var JOIN_DELAY_TICKS = TicksPerSecond14 * 8;
-var POLL_INTERVAL_TICKS = TicksPerSecond14 * 20;
-var MAX_POLL_MS = 10 * 60 * 1e3;
-var watching = /* @__PURE__ */ new Map();
-async function resolveThornyId(playerName) {
-  const user = ThornyUser.fetch_user(playerName) ?? await ThornyUser.get_user_from_api(playerName).catch(() => void 0);
-  return user?.thorny_id;
-}
-__name(resolveThornyId, "resolveThornyId");
-async function watchRollback(player, playerName) {
-  const year = ROLLBACK_SEASON.year;
-  const deadline = Date.now() + MAX_POLL_MS;
-  const stillWatching = /* @__PURE__ */ __name(() => player.isValid && watching.get(playerName) === player, "stillWatching");
-  if (!stillWatching()) return;
-  const thornyId = await resolveThornyId(playerName);
-  if (thornyId === void 0) return;
-  while (stillWatching() && Date.now() < deadline && isRollbackSeason()) {
-    try {
-      const status = await computeRollback(year, thornyId);
-      if (status.status === "failed") return;
-      if (status.status === "ready") {
-        if (!stillWatching() || player.getDynamicProperty(notifiedProperty(year))) return;
-        notifyRollbackReady(player, year);
-        player.setDynamicProperty(notifiedProperty(year), true);
-        return;
-      }
-    } catch (e) {
-      console.warn(`[rollback] Couldn't check the Rollback for ${playerName}, retrying:`, e);
-    }
-    await system32.waitTicks(POLL_INTERVAL_TICKS);
-  }
-}
-__name(watchRollback, "watchRollback");
-function loadRollbackFeature() {
-  world29.afterEvents.playerSpawn.subscribe((event) => {
-    if (!event.initialSpawn || !isRollbackSeason()) return;
-    const player = event.player;
-    const playerName = player.name;
-    if (player.getDynamicProperty(notifiedProperty())) return;
-    watching.set(playerName, player);
-    system32.runTimeout(() => {
-      watchRollback(player, playerName).catch((e) => console.error(`[rollback] Rollback watch for ${playerName} stopped:`, e)).finally(() => {
-        if (watching.get(playerName) === player) watching.delete(playerName);
-      });
-    }, JOIN_DELAY_TICKS);
-  });
-  world29.afterEvents.playerLeave.subscribe((event) => {
-    watching.delete(event.playerName);
-  });
-}
-__name(loadRollbackFeature, "loadRollbackFeature");
-
 // behaviour_pack/scripts-dev/main.ts
 function load(name, fn, ...args) {
   try {
@@ -8618,4 +8523,3 @@ load("Connection Logging Feature", loadConnectionsFeature);
 load("Location Logging Feature", loadLocationLogger);
 load("Quests Feature", loadQuestsFeature);
 load("Whitelist Feature", loadWhitelistFeature);
-load("Rollback Feature", loadRollbackFeature);
