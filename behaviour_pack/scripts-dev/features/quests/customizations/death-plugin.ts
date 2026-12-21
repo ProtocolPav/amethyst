@@ -47,7 +47,7 @@ export class DeathPlugin implements CustomizationPlugin {
             const cached = getCachedProgress(ref)
             if (cached) markDirty(cached.progress)
 
-            if (deaths >= c.deaths) this.exceeded = true
+            if (deaths > c.deaths) this.exceeded = true
         }
 
         world.afterEvents.entityDie.subscribe(handler)
