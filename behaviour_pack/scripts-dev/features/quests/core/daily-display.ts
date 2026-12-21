@@ -71,46 +71,43 @@ function progressLine(objective: ObjectiveOut, objectiveProgress: ObjectiveProgr
     }).join('§7, §r')
 }
 
-function statusLine(progress: QuestProgressOut | undefined, quest: QuestOut, now: Date): string {
-    const endsIn = formatDuration(new Date(quest.end_time).getTime() - now.getTime())
-    const nextIn = formatDuration(nextUtcMidnight(now).getTime() - now.getTime())
-
+/** Time left on the daily, or until the next one if the player is done with it. */
+function timeLine(progress: QuestProgressOut | undefined, quest: QuestOut, now: Date): string {
     switch (progress?.status) {
         case 'completed':
-            return `§aCompleted!§r §7Next daily quest in §f${nextIn}§r`
         case 'failed':
-            return `§cFailed§r §7Next daily quest in §f${nextIn}§r`
         case 'abandoned':
-            return `§7Ended. Next daily quest in §f${nextIn}§r`
-        case 'active':
-            return `§eIn progress§r §7Ends in §f${endsIn}§r`
+            return `§7Next one in §f${formatDuration(nextUtcMidnight(now).getTime() - now.getTime())}§r`
         default:
-            return `§7Not started.§r §7Ends in §f${endsIn}§r`
+            return `§7Ends in §f${formatDuration(new Date(quest.end_time).getTime() - now.getTime())}§r`
     }
 }
 
 // ─── Full Display Message ──────────────────────────────────────────────────────
 
 /**
- * Generates the daily quest summary: title, the current objective with the
- * player's progress, its rewards and requirements, and the quest's status.
+ * Generates the daily quest message: time left, title, and the current
+ * objective with its rewards and requirements.
  *
  * Handles dailies that admins edited to have several objectives, by showing
  * the current one with its position.
  *
- * @param quest        The daily quest
- * @param progress     The player's progress on it, if any
- * @param withCommand  Whether to end with a hint to run the daily command
+ * @param quest     The daily quest
+ * @param progress  The player's progress on it, if any
+ * @param view      `summary` is shown automatically (e.g. on join) and ends with a hint
+ *                  to run the daily command; `command` is that command's output, and
+ *                  includes the player's progress
  */
 export function generateDailyDisplayString(
     quest: QuestOut,
     progress: QuestProgressOut | undefined,
-    withCommand: boolean,
+    view: 'summary' | 'command',
     now: Date = new Date(),
 ): string {
     const parts = [
         SECTION,
-        `§e§l[ Daily Quest ]§r §f§l${quest.title}§r`,
+        `§e§lDaily Quest§r §8- ${timeLine(progress, quest, now)}`,
+        `§f§l${quest.title}§r`,
         DIVIDER,
     ]
 
@@ -125,7 +122,7 @@ export function generateDailyDisplayString(
         if (def.description) parts.push(`§7${def.description}§r`)
 
         parts.push(`§aTask:§r ${taskLine(def)}`)
-        parts.push(`§bProgress:§r ${progressLine(def, objectiveProgress)}`)
+        if (view === 'command') parts.push(`§bProgress:§r ${progressLine(def, objectiveProgress)}`)
         parts.push(`§6Rewards:§r ${rewardsLine(def.rewards)}`)
 
         const requirements = requirementLines(def)
@@ -134,8 +131,7 @@ export function generateDailyDisplayString(
         }
     }
 
-    parts.push(DIVIDER, `§7Status:§r ${statusLine(progress, quest, now)}`)
-    if (withCommand) parts.push(`§7Run §5${DAILY_COMMAND}§7 to see this again§r`)
+    if (view === 'summary') parts.push(DIVIDER, `§7Run §5${DAILY_COMMAND}§7 to see your progress§r`)
     parts.push(SECTION)
 
     return parts.join('\n')

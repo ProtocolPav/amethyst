@@ -23,7 +23,7 @@ async function showDaily(player: Player) {
 
     const cached = getCachedProgress({ thornyId: thornyUser.thorny_id, slot: 'daily' })
     if (cached) {
-        player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, false))
+        player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, 'command'))
         return
     }
 
@@ -34,7 +34,7 @@ async function showDaily(player: Player) {
     }
 
     const quest = await getQuest(progress.quest_id)
-    player.sendMessage(generateDailyDisplayString(quest, progress, false))
+    player.sendMessage(generateDailyDisplayString(quest, progress, 'command'))
 }
 
 export default function dailyCommand() {

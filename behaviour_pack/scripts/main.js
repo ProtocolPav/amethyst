@@ -6347,27 +6347,22 @@ function progressLine(objective, objectiveProgress) {
   }).join("\xA77, \xA7r");
 }
 __name(progressLine, "progressLine");
-function statusLine(progress, quest, now) {
-  const endsIn = formatDuration(new Date(quest.end_time).getTime() - now.getTime());
-  const nextIn = formatDuration(nextUtcMidnight(now).getTime() - now.getTime());
+function timeLine(progress, quest, now) {
   switch (progress?.status) {
     case "completed":
-      return `\xA7aCompleted!\xA7r \xA77Next daily quest in \xA7f${nextIn}\xA7r`;
     case "failed":
-      return `\xA7cFailed\xA7r \xA77Next daily quest in \xA7f${nextIn}\xA7r`;
     case "abandoned":
-      return `\xA77Ended. Next daily quest in \xA7f${nextIn}\xA7r`;
-    case "active":
-      return `\xA7eIn progress\xA7r \xA77Ends in \xA7f${endsIn}\xA7r`;
+      return `\xA77Next one in \xA7f${formatDuration(nextUtcMidnight(now).getTime() - now.getTime())}\xA7r`;
     default:
-      return `\xA77Not started.\xA7r \xA77Ends in \xA7f${endsIn}\xA7r`;
+      return `\xA77Ends in \xA7f${formatDuration(new Date(quest.end_time).getTime() - now.getTime())}\xA7r`;
   }
 }
-__name(statusLine, "statusLine");
-function generateDailyDisplayString(quest, progress, withCommand, now = /* @__PURE__ */ new Date()) {
+__name(timeLine, "timeLine");
+function generateDailyDisplayString(quest, progress, view, now = /* @__PURE__ */ new Date()) {
   const parts = [
     SECTION,
-    `\xA7e\xA7l[ Daily Quest ]\xA7r \xA7f\xA7l${quest.title}\xA7r`,
+    `\xA7e\xA7lDaily Quest\xA7r \xA78- ${timeLine(progress, quest, now)}`,
+    `\xA7f\xA7l${quest.title}\xA7r`,
     DIVIDER
   ];
   const shown = displayedObjective(quest, progress);
@@ -6379,15 +6374,14 @@ function generateDailyDisplayString(quest, progress, withCommand, now = /* @__PU
     }
     if (def.description) parts.push(`\xA77${def.description}\xA7r`);
     parts.push(`\xA7aTask:\xA7r ${taskLine(def)}`);
-    parts.push(`\xA7bProgress:\xA7r ${progressLine(def, objectiveProgress)}`);
+    if (view === "command") parts.push(`\xA7bProgress:\xA7r ${progressLine(def, objectiveProgress)}`);
     parts.push(`\xA76Rewards:\xA7r ${rewardsLine(def.rewards)}`);
     const requirements = requirementLines(def);
     if (requirements.length > 0) {
       parts.push(DIVIDER, `\xA7eRequirements:\xA7r`, ...requirements);
     }
   }
-  parts.push(DIVIDER, `\xA77Status:\xA7r ${statusLine(progress, quest, now)}`);
-  if (withCommand) parts.push(`\xA77Run \xA75${DAILY_COMMAND}\xA77 to see this again\xA7r`);
+  if (view === "summary") parts.push(DIVIDER, `\xA77Run \xA75${DAILY_COMMAND}\xA77 to see your progress\xA7r`);
   parts.push(SECTION);
   return parts.join("\n");
 }
@@ -6398,7 +6392,7 @@ async function showDaily(player) {
   const thornyUser = api_default.ThornyUser.fetch_user(player.name) ?? await api_default.ThornyUser.get_user_from_api(player.name);
   const cached = getCachedProgress({ thornyId: thornyUser.thorny_id, slot: "daily" });
   if (cached) {
-    player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, false));
+    player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, "command"));
     return;
   }
   const progress = await accept_daily_quest(thornyUser.thorny_id);
@@ -6407,7 +6401,7 @@ async function showDaily(player) {
     return;
   }
   const quest = await getQuest(progress.quest_id);
-  player.sendMessage(generateDailyDisplayString(quest, progress, false));
+  player.sendMessage(generateDailyDisplayString(quest, progress, "command"));
 }
 __name(showDaily, "showDaily");
 function dailyCommand() {
@@ -8321,7 +8315,7 @@ __name(showActiveObjective, "showActiveObjective");
 function showDailySummary(player, cached, delayTicks) {
   system31.runTimeout(() => {
     if (!player.isValid) return;
-    notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, true));
+    notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, "summary"));
   }, delayTicks);
 }
 __name(showDailySummary, "showDailySummary");

@@ -158,7 +158,7 @@ function showActiveObjective(player: Player, cached: CachedQuestProgress) {
 function showDailySummary(player: Player, cached: CachedQuestProgress, delayTicks: number) {
     system.runTimeout(() => {
         if (!player.isValid) return
-        notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, true))
+        notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, 'summary'))
     }, delayTicks)
 }
 
