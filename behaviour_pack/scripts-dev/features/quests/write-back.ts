@@ -43,7 +43,6 @@ export function markDirty(progress: QuestProgressOut): void {
 function buildUpdate(progress: QuestProgressOut): QuestProgressUpdate {
     return {
         status: progress.status,
-        start_time: progress.start_time,
         end_time: progress.end_time,
         objectives: progress.objectives.map(obj => ({
             progress_id: obj.progress_id,

@@ -6329,7 +6329,6 @@ var ObjectiveProgressOutStatus = {
 // behaviour_pack/scripts-dev/api/nexuscore/model/questProgressOutStatus.ts
 var QuestProgressOutStatus = {
   active: "active",
-  pending: "pending",
   completed: "completed",
   failed: "failed",
   abandoned: "abandoned"
@@ -6649,28 +6648,22 @@ function progressLine(objective, objectiveProgress) {
   }).join("\xA77, \xA7r");
 }
 __name(progressLine, "progressLine");
-function statusLine(progress, quest, now) {
-  const endsIn = formatDuration(new Date(quest.end_time).getTime() - now.getTime());
-  const nextIn = formatDuration(nextUtcMidnight(now).getTime() - now.getTime());
+function timeLine(progress, quest, now) {
   switch (progress?.status) {
     case "completed":
-      return `\xA7aCompleted!\xA7r \xA77Next daily quest in \xA7f${nextIn}\xA7r`;
     case "failed":
-      return `\xA7cFailed\xA7r \xA77Next daily quest in \xA7f${nextIn}\xA7r`;
     case "abandoned":
-      return `\xA77Ended. Next daily quest in \xA7f${nextIn}\xA7r`;
-    case "active":
-    case "pending":
-      return `\xA7eIn progress\xA7r \xA77Ends in \xA7f${endsIn}\xA7r`;
+      return `\xA77Next one in \xA7f${formatDuration(nextUtcMidnight(now).getTime() - now.getTime())}\xA7r`;
     default:
-      return `\xA77Not started.\xA7r \xA77Ends in \xA7f${endsIn}\xA7r`;
+      return `\xA77Ends in \xA7f${formatDuration(new Date(quest.end_time).getTime() - now.getTime())}\xA7r`;
   }
 }
-__name(statusLine, "statusLine");
-function generateDailyDisplayString(quest, progress, withCommand, now = /* @__PURE__ */ new Date()) {
+__name(timeLine, "timeLine");
+function generateDailyDisplayString(quest, progress, view, now = /* @__PURE__ */ new Date()) {
   const parts = [
     SECTION,
-    `\xA7e\xA7l[ Daily Quest ]\xA7r \xA7f\xA7l${quest.title}\xA7r`,
+    `\xA7e\xA7lDaily Quest\xA7r \xA78- ${timeLine(progress, quest, now)}`,
+    `\xA7f\xA7l${quest.title}\xA7r`,
     DIVIDER
   ];
   const shown = displayedObjective(quest, progress);
@@ -6682,15 +6675,14 @@ function generateDailyDisplayString(quest, progress, withCommand, now = /* @__PU
     }
     if (def.description) parts.push(`\xA77${def.description}\xA7r`);
     parts.push(`\xA7aTask:\xA7r ${taskLine(def)}`);
-    parts.push(`\xA7bProgress:\xA7r ${progressLine(def, objectiveProgress)}`);
+    if (view === "command") parts.push(`\xA7bProgress:\xA7r ${progressLine(def, objectiveProgress)}`);
     parts.push(`\xA76Rewards:\xA7r ${rewardsLine(def.rewards)}`);
     const requirements = requirementLines(def);
     if (requirements.length > 0) {
       parts.push(DIVIDER, `\xA7eRequirements:\xA7r`, ...requirements);
     }
   }
-  parts.push(DIVIDER, `\xA77Status:\xA7r ${statusLine(progress, quest, now)}`);
-  if (withCommand) parts.push(`\xA77Run \xA75${DAILY_COMMAND}\xA77 to see this again\xA7r`);
+  if (view === "summary") parts.push(DIVIDER, `\xA77Run \xA75${DAILY_COMMAND}\xA77 to see your progress\xA7r`);
   parts.push(SECTION);
   return parts.join("\n");
 }
@@ -6701,7 +6693,7 @@ async function showDaily(player) {
   const thornyUser = api_default.ThornyUser.fetch_user(player.name) ?? await api_default.ThornyUser.get_user_from_api(player.name);
   const cached = getCachedProgress({ thornyId: thornyUser.thorny_id, slot: "daily" });
   if (cached) {
-    player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, false));
+    player.sendMessage(generateDailyDisplayString(cached.quest, cached.progress, "command"));
     return;
   }
   const progress = await accept_daily_quest(thornyUser.thorny_id);
@@ -6710,7 +6702,7 @@ async function showDaily(player) {
     return;
   }
   const quest = await getQuest(progress.quest_id);
-  player.sendMessage(generateDailyDisplayString(quest, progress, false));
+  player.sendMessage(generateDailyDisplayString(quest, progress, "command"));
 }
 __name(showDaily, "showDaily");
 function dailyCommand() {
@@ -7525,7 +7517,6 @@ __name(markDirty, "markDirty");
 function buildUpdate(progress) {
   return {
     status: progress.status,
-    start_time: progress.start_time,
     end_time: progress.end_time,
     objectives: progress.objectives.map((obj) => ({
       progress_id: obj.progress_id,
@@ -8043,6 +8034,18 @@ function getActiveObjective(quest, questProgress) {
   return { obj_def: quest_def, obj_progress: quest_progress };
 }
 __name(getActiveObjective, "getActiveObjective");
+function getNextPendingObjective(quest, questProgress) {
+  const progressById = new Map(questProgress.objectives.map((o) => [o.objective_id, o]));
+  const byOrder = [...quest.objectives].sort((a, b) => a.order_index - b.order_index);
+  for (const obj_def of byOrder) {
+    const obj_progress = progressById.get(obj_def.objective_id);
+    if (obj_progress?.status === ObjectiveProgressOutStatus.pending) {
+      return { obj_def, obj_progress };
+    }
+  }
+  return void 0;
+}
+__name(getNextPendingObjective, "getNextPendingObjective");
 
 // behaviour_pack/scripts-dev/features/quests/rewards/metadata/enchantment-metadata.ts
 import { ItemComponentTypes as ItemComponentTypes4, EnchantmentTypes } from "@minecraft/server";
@@ -8388,6 +8391,25 @@ var QuestProcessor = class {
   static {
     __name(this, "QuestProcessor");
   }
+  /**
+   * Starts a quest the player hasn't begun yet: activates its first
+   * objective and stamps its start time. Nexuscore leaves every objective
+   * pending on accept, so the start time (and any timer) begins when the
+   * player is actually in game, not when they accepted.
+   *
+   * Does nothing unless the quest is active and no objective has started.
+   * Returns true if it started the quest.
+   */
+  startQuest(player, cached) {
+    const { quest, progress: questProgress } = cached;
+    if (questProgress.status !== QuestProgressOutStatus.active) return false;
+    const notStarted = questProgress.objectives.every((o) => o.status === ObjectiveProgressOutStatus.pending);
+    if (!notStarted) return false;
+    const first = getNextPendingObjective(quest, questProgress);
+    if (!first) return false;
+    this.startObjective(player, cached, first.obj_def, first.obj_progress);
+    return true;
+  }
   process(action, player, cached) {
     const { quest, progress: questProgress } = cached;
     if (isFinished(questProgress.status)) return false;
@@ -8432,30 +8454,31 @@ var QuestProcessor = class {
    * is the caller's responsibility.
    */
   advanceQuest(player, cached) {
-    const { quest, progress: questProgress } = cached;
-    const nextObjectiveProgress = questProgress.objectives.find(
-      (o) => o.status === ObjectiveProgressOutStatus.pending
-    );
-    if (nextObjectiveProgress) {
-      nextObjectiveProgress.status = ObjectiveProgressOutStatus.active;
-      nextObjectiveProgress.start_time = (/* @__PURE__ */ new Date()).toISOString();
-      const nextObjectiveDef = quest.objectives.find(
-        (o) => o.objective_id === nextObjectiveProgress.objective_id
-      );
-      if (nextObjectiveDef) {
-        activateObjective({ ...cached.ref, player }, nextObjectiveDef, nextObjectiveProgress);
-      }
-      markDirty(questProgress);
+    const { quest } = cached;
+    const next = getNextPendingObjective(quest, cached.progress);
+    if (next) {
+      this.startObjective(player, cached, next.obj_def, next.obj_progress);
       notifyQuestProgress(
         player,
-        nextObjectiveDef,
-        quest.objectives.indexOf(nextObjectiveDef) + 1,
+        next.obj_def,
+        quest.objectives.indexOf(next.obj_def) + 1,
         quest.objectives.length,
         quest.title
       );
       return false;
     }
     return this.onQuestComplete(player, cached);
+  }
+  /**
+   * Makes a pending objective the active one and stamps its start time.
+   * The start time is set before activation because plugins read it then
+   * (e.g. the timer works out how long is left from it).
+   */
+  startObjective(player, cached, objectiveDef, objectiveProgress) {
+    objectiveProgress.status = ObjectiveProgressOutStatus.active;
+    objectiveProgress.start_time = (/* @__PURE__ */ new Date()).toISOString();
+    activateObjective({ ...cached.ref, player }, objectiveDef, objectiveProgress);
+    markDirty(cached.progress);
   }
   onQuestComplete(player, cached) {
     const questProgress = cached.progress;
@@ -8519,6 +8542,8 @@ async function loadSlot(player, ref, progress) {
     const active = getActiveObjective(quest, progress);
     if (active) {
       activateObjective({ ...ref, player }, active.obj_def, active.obj_progress);
+    } else {
+      questProcessor2.startQuest(player, cached);
     }
   }
   return cached;
@@ -8591,7 +8616,7 @@ __name(showActiveObjective, "showActiveObjective");
 function showDailySummary(player, cached, delayTicks) {
   system31.runTimeout(() => {
     if (!player.isValid) return;
-    notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, true));
+    notifyOfQuestUpdate(player, generateDailyDisplayString(cached.quest, cached.progress, "summary"));
   }, delayTicks);
 }
 __name(showDailySummary, "showDailySummary");

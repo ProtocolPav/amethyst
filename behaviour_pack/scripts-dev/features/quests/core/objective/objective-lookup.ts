@@ -27,3 +27,22 @@ export function getActiveObjective(quest: QuestOut, questProgress: QuestProgress
 
     return { obj_def: quest_def, obj_progress: quest_progress }
 }
+
+/**
+ * Resolves the next objective to start: the first pending one in quest
+ * order (order_index), paired with its definition. Returns undefined if
+ * none is pending.
+ */
+export function getNextPendingObjective(quest: QuestOut, questProgress: QuestProgressOut): ActiveObjective | undefined {
+    const progressById = new Map(questProgress.objectives.map(o => [o.objective_id, o]))
+    const byOrder = [...quest.objectives].sort((a, b) => a.order_index - b.order_index)
+
+    for (const obj_def of byOrder) {
+        const obj_progress = progressById.get(obj_def.objective_id)
+        if (obj_progress?.status === ObjectiveProgressOutStatus.pending) {
+            return { obj_def, obj_progress }
+        }
+    }
+
+    return undefined
+}

@@ -33,7 +33,7 @@
 			"textures": "textures/items/trophy_third.png"
 		},
 		"diamond_nugget": {
-			"textures": "textures/items/diamond_nugget.png"
+			"textures": "textures/items/diamond_nugget_v2.png"
 		},
         "beer": {
           "textures": "textures/items/beer.png"
@@ -88,9 +88,6 @@
         },
         "record_fallen_kingdom": {
             "textures": "textures/items/record_fallen_kingdom.png"
-        },
-        "candy_corn": {
-            "textures": "textures/items/candy_corn.png"
         }
     }
 }
