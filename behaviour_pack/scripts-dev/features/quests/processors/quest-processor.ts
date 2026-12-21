@@ -10,7 +10,7 @@ import { ObjectiveProcessor } from "./objective-processor";
 import { markDirty } from "../write-back";
 import ThornyUser from "../../../api/user";
 import { activateObjective, deactivateObjective } from "../core/objective/objective-lifecycle";
-import {getActiveObjective} from "../core/objective/objective-lookup";
+import {getActiveObjective, getNextPendingObjective} from "../core/objective/objective-lookup";
 import {notifyQuestComplete, notifyQuestFailure, notifyQuestProgress} from "../core/notify";
 import {grantRewards} from "../rewards/grant-rewards";
 import {CachedQuestProgress} from "../progress-store";
@@ -18,8 +18,6 @@ import {DeactivationContext} from "../types/deactivation-context";
 import {isFinished} from "../core/status";
 
 const objectiveProcessor = new ObjectiveProcessor()
-
-// TODO: Quest does not set quest start_time, nor does it override the first objective start_time
 
 function deactivationContext(player: Player, cached: CachedQuestProgress): DeactivationContext {
     return { ...cached.ref, playerName: player.name, player, isLeaving: false }
@@ -30,6 +28,29 @@ function deactivationContext(player: Player, cached: CachedQuestProgress): Deact
  * cached entry, so the regular and daily quests are processed independently.
  */
 export class QuestProcessor {
+    /**
+     * Starts a quest the player hasn't begun yet: activates its first
+     * objective and stamps its start time. Nexuscore leaves every objective
+     * pending on accept, so the start time (and any timer) begins when the
+     * player is actually in game, not when they accepted.
+     *
+     * Does nothing unless the quest is active and no objective has started.
+     * Returns true if it started the quest.
+     */
+    startQuest(player: Player, cached: CachedQuestProgress): boolean {
+        const { quest, progress: questProgress } = cached
+        if (questProgress.status !== QuestProgressOutStatus.active) return false
+
+        const notStarted = questProgress.objectives.every(o => o.status === ObjectiveProgressOutStatus.pending)
+        if (!notStarted) return false
+
+        const first = getNextPendingObjective(quest, questProgress)
+        if (!first) return false
+
+        this.startObjective(player, cached, first.obj_def, first.obj_progress)
+        return true
+    }
+
     process(action: GameAction, player: Player, cached: CachedQuestProgress): boolean {
         const { quest, progress: questProgress } = cached
         if (isFinished(questProgress.status)) return false
@@ -93,28 +114,16 @@ export class QuestProcessor {
      * is the caller's responsibility.
      */
     private advanceQuest(player: Player, cached: CachedQuestProgress): boolean {
-        const { quest, progress: questProgress } = cached
-        const nextObjectiveProgress = questProgress.objectives.find(
-            o => o.status === ObjectiveProgressOutStatus.pending
-        )
+        const { quest } = cached
+        const next = getNextPendingObjective(quest, cached.progress)
 
-        if (nextObjectiveProgress) {
-            nextObjectiveProgress.status = ObjectiveProgressOutStatus.active
-            nextObjectiveProgress.start_time = new Date().toISOString()
-
-            const nextObjectiveDef = quest.objectives.find(
-                o => o.objective_id === nextObjectiveProgress.objective_id
-            )
-            if (nextObjectiveDef) {
-                activateObjective({ ...cached.ref, player }, nextObjectiveDef, nextObjectiveProgress)
-            }
-
-            markDirty(questProgress)
+        if (next) {
+            this.startObjective(player, cached, next.obj_def, next.obj_progress)
 
             notifyQuestProgress(
                 player,
-                nextObjectiveDef!,
-                quest.objectives.indexOf(nextObjectiveDef!) + 1,
+                next.obj_def,
+                quest.objectives.indexOf(next.obj_def) + 1,
                 quest.objectives.length,
                 quest.title
             )
@@ -123,6 +132,25 @@ export class QuestProcessor {
         }
 
         return this.onQuestComplete(player, cached)
+    }
+
+    /**
+     * Makes a pending objective the active one and stamps its start time.
+     * The start time is set before activation because plugins read it then
+     * (e.g. the timer works out how long is left from it).
+     */
+    private startObjective(
+        player: Player,
+        cached: CachedQuestProgress,
+        objectiveDef: ObjectiveOut,
+        objectiveProgress: QuestProgressOut['objectives'][number]
+    ): void {
+        objectiveProgress.status = ObjectiveProgressOutStatus.active
+        objectiveProgress.start_time = new Date().toISOString()
+
+        activateObjective({ ...cached.ref, player }, objectiveDef, objectiveProgress)
+
+        markDirty(cached.progress)
     }
 
     private onQuestComplete(player: Player, cached: CachedQuestProgress): true {
