@@ -27,14 +27,17 @@ jobs:
             echo "Nothing in the packs changed since the last release; not publishing."
             echo "release=false" >> $GITHUB_OUTPUT
           else
-            echo "Releasing v$VERSION"
+            # The resource pack keeps its version until it changes, so players don't download it again for nothing
+            RP_VERSION=$(.github/scripts/resource-pack-version.sh "$VERSION")
+            echo "Releasing v$VERSION with resource pack v$RP_VERSION"
             echo "version=$VERSION" >> $GITHUB_OUTPUT
+            echo "rp_version=$RP_VERSION" >> $GITHUB_OUTPUT
             echo "release=true" >> $GITHUB_OUTPUT
           fi
 
-      - name: Stamp the version into the manifests
+      - name: Stamp the versions into the manifests
         if: steps.version.outputs.release == 'true'
-        run: .github/scripts/stamp-version.sh "${{ steps.version.outputs.version }}"
+        run: .github/scripts/stamp-version.sh "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.rp_version }}"
 
       - name: Set up Bun
         if: steps.version.outputs.release == 'true'
