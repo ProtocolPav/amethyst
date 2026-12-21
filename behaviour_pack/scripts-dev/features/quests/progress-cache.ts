@@ -40,8 +40,10 @@ export async function syncOnce(ref: SlotRef, sync: () => Promise<void>): Promise
 
 /**
  * Caches progress in a slot together with its quest, and activates its
- * current objective if the quest is active. Returns undefined, caching
- * nothing, if the player left while the quest was being fetched.
+ * current objective if the quest is active. A quest the player hasn't
+ * started yet (every objective pending) is started here, so it begins when
+ * they are actually in game. Returns undefined, caching nothing, if the
+ * player left while the quest was being fetched.
  */
 export async function loadSlot(player: Player, ref: SlotRef, progress: QuestProgressOut): Promise<CachedQuestProgress | undefined> {
     const quest = await getQuest(progress.quest_id)
@@ -54,6 +56,8 @@ export async function loadSlot(player: Player, ref: SlotRef, progress: QuestProg
         const active = getActiveObjective(quest, progress)
         if (active) {
             activateObjective({ ...ref, player }, active.obj_def, active.obj_progress)
+        } else {
+            questProcessor.startQuest(player, cached)
         }
     }
 

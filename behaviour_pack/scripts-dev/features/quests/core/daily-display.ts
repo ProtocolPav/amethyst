@@ -83,7 +83,6 @@ function statusLine(progress: QuestProgressOut | undefined, quest: QuestOut, now
         case 'abandoned':
             return `§7Ended. Next daily quest in §f${nextIn}§r`
         case 'active':
-        case 'pending':
             return `§eIn progress§r §7Ends in §f${endsIn}§r`
         default:
             return `§7Not started.§r §7Ends in §f${endsIn}§r`
